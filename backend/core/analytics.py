@@ -181,6 +181,7 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
     n_rows = len(df_scaled)
     SILHOUETTE_SAMPLE_LIMIT = 10_000
     n_init = 3 if n_rows > 20_000 else 10
+    sample_idx = None
 
     print(f"   Universal Clustering on {valid_features} (K=3-{max_k}, n={n_rows}, n_init={n_init})...")
 
@@ -192,7 +193,11 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
         if len(set(labels)) < 2: continue # Skip if only 1 cluster found
         # Sample for silhouette on large datasets (O(n²) otherwise)
         if n_rows > SILHOUETTE_SAMPLE_LIMIT:
-            sample_idx = np.random.RandomState(42).choice(n_rows, SILHOUETTE_SAMPLE_LIMIT, replace=False)
+            if sample_idx is None:
+                # Retain just the selected positions, not the full shuffled array.
+                sample_idx = np.random.RandomState(42).choice(
+                    n_rows, SILHOUETTE_SAMPLE_LIMIT, replace=False
+                ).copy()
             score = silhouette_score(df_scaled.iloc[sample_idx], labels[sample_idx])
         else:
             score = silhouette_score(df_scaled, labels)
