@@ -155,7 +155,7 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
     if not valid_features:
         raise ValueError("No valid clustering features found in dataset.")
         
-    df_cluster = df[valid_features].copy()
+    df_cluster = df[valid_features]
     
     # Fill NaNs (simple mean imputation for clustering)
     df_cluster = df_cluster.fillna(df_cluster.mean())
@@ -210,9 +210,6 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
         best_score = 0.0
 
     # 4. Schema-Aware Fingerprinting
-    df_out = df.copy()
-    df_out["cluster"] = best_labels
-    
     fingerprints = {}
     sizes = []
     
@@ -228,6 +225,17 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
     # (This helps downstream agents find "income" easily)
     
     valid_fp_features = [f for f in fp_features if f in df.columns and pd.api.types.is_numeric_dtype(df[f])]
+    role_columns = {
+        role: [col for col in cols if col in df.columns and pd.api.types.is_numeric_dtype(df[col])]
+        for role, cols in schema_map.semantic_roles.model_dump().items()
+        if role not in ("id_fields", "time_fields", "categorical_descriptors")
+    }
+    # Each cluster slices these rows. Leave unrelated columns out of every slice.
+    summary_columns = list(dict.fromkeys(
+        valid_fp_features + [col for cols in role_columns.values() for col in cols]
+    ))
+    df_out = df[summary_columns].copy(deep=False)
+    df_out["cluster"] = best_labels
 
     for c in range(best_k):
         cluster_data = df_out[df_out["cluster"] == c]
@@ -241,16 +249,8 @@ def run_universal_clustering(df: pd.DataFrame, schema_map):
             
         # Role Summaries (Aggregated views)
         role_summaries = {}
-        # Use model_dump() to iterate over Pydantic model fields
-        for role, cols in schema_map.semantic_roles.model_dump().items():
-            # Only numeric roles
-            if role in ["id_fields", "time_fields", "categorical_descriptors"]:
-                continue
-            
-            role_vals = []
-            for col in cols:
-                if col in df.columns and pd.api.types.is_numeric_dtype(df[col]):
-                    role_vals.append(cluster_data[col].mean())
+        for role, cols in role_columns.items():
+            role_vals = [cluster_data[col].mean() for col in cols]
             
             if role_vals:
                 role_summaries[role] = float(np.mean(role_vals))
