@@ -35,15 +35,18 @@ def _is_probable_datetime(series: pd.Series, min_success_ratio: float = 0.8) -> 
     return False
 
 def scan_dataset(file_path: str, sample_size: int = 5, corr_threshold: float = 0.4):
-    """
-    Scans a dataset and returns a compact summary for the Schema Interpreter.
-    """
-    # Load dataset
+    """Return a compact summary for the Schema Interpreter."""
+    scan, _ = scan_dataset_with_frame(file_path, sample_size, corr_threshold)
+    return scan
+
+
+def scan_dataset_with_frame(file_path: str, sample_size: int = 5, corr_threshold: float = 0.4):
+    """Return the scan and its input frame so the scanner can profile the same rows."""
     try:
         config = PerformanceConfig()
         df = smart_load_dataset(file_path, config=config)
     except Exception as e:
-        return {"error": f"Failed to load dataset: {str(e)}"}
+        return {"error": f"Failed to load dataset: {str(e)}"}, None
 
     result = {
         "dataset_info": {},
@@ -177,7 +180,7 @@ def scan_dataset(file_path: str, sample_size: int = 5, corr_threshold: float = 0
     if df.shape[0] < 50:
         result["warnings"]["low_row_count"] = True
 
-    return result
+    return result, df
 
 def save_scan_output(scan_result, output_path="data/schema_scan_output.json"):
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)

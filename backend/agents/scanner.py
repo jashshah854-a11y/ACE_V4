@@ -11,7 +11,7 @@ from core.cache import load_cache, save_cache
 from core.run_manifest import read_manifest
 from core.data_loader import smart_load_dataset
 from ace_v4.performance.config import PerformanceConfig
-from schema_scanner.scanner import scan_dataset
+from schema_scanner.scanner import scan_dataset_with_frame
 
 class ScannerAgent:
     def __init__(self, schema_map, state: StateManager):
@@ -26,7 +26,7 @@ class ScannerAgent:
             raise ValueError(f"Dataset not found at {data_path}")
             
         print(f"Scanning: {data_path}")
-        scan = scan_dataset(data_path)
+        scan, df = scan_dataset_with_frame(data_path)
         self.state.write("schema_scan_output", scan)
 
         try:
@@ -37,8 +37,11 @@ class ScannerAgent:
             cached = load_cache(cache_key)
             data_profile = cached if isinstance(cached, dict) else None
             if data_profile is None:
-                df = smart_load_dataset(data_path, config=PerformanceConfig())
+                if df is None:
+                    # A transient scan read failure can still recover during profiling.
+                    df = smart_load_dataset(data_path, config=PerformanceConfig())
                 data_profile = build_data_profile(df)
+            del df
             validation = apply_artifact_validation("data_profile", data_profile)
             if validation and validation.get("valid"):
                 self.state.write("data_profile_pending", data_profile)
