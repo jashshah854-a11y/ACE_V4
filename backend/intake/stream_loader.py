@@ -1,6 +1,8 @@
 import json
 import os
 import re
+import shutil
+import tempfile
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -14,10 +16,29 @@ from intake.profiling import profile_dataframe, compute_drift_report, compute_sa
 from jobs.progress import ProgressTracker
 
 
+_BASELINE_COPY_MIN_BYTES = 1024 * 1024
+
+
 def _ensure_dirs(run_path: str):
     Path(run_path).mkdir(parents=True, exist_ok=True)
     Path(run_path, "artifacts").mkdir(parents=True, exist_ok=True)
     Path(run_path, "cache").mkdir(parents=True, exist_ok=True)
+
+
+def _save_initial_sample_baseline(frame: pd.DataFrame, sample: Path, baseline: Path) -> None:
+    """Publish an independent baseline after the first good profile."""
+    # For small samples, encoding again costs less than staging a file copy.
+    if sample.stat().st_size < _BASELINE_COPY_MIN_BYTES:
+        frame.to_parquet(baseline, index=False)
+        return
+
+    with tempfile.NamedTemporaryFile(dir=baseline.parent, delete=False) as temp:
+        pending = Path(temp.name)
+    try:
+        shutil.copy(sample, pending)
+        pending.replace(baseline)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def _coerce_datetime(series: pd.Series) -> pd.Series:
@@ -150,8 +171,7 @@ def prepare_run_data(
         except Exception as e:
             drift_report.setdefault("summary", []).append(f"Sample drift check failed: {e}")
     else:
-        # Write baseline sample on first run
-        sample_df.to_parquet(baseline_sample_path, index=False)
+        _save_initial_sample_baseline(sample_df, sample_path, baseline_sample_path)
 
     # Recency drift if time column present (compare last N rows to first N rows)
     time_cols = [c for c in sample_df.columns if "date" in c.lower() or "time" in c.lower()]
